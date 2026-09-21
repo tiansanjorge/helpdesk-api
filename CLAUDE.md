@@ -34,6 +34,7 @@ El detalle de tablas, índices y borrados está en `prisma/schema.prisma`; acá 
 - **Email de `User`:** único global, guardado en minúsculas (normalizar en el service).
 - **Customer** es un contacto que abre tickets, no inicia sesión. Roles de usuario: `ADMIN`, `AGENT`.
 - **Estado y prioridad** son enums. **Category** es una tabla por organización.
+- **Etiquetas (`Tag`):** relación N a N con `Ticket` mediante la tabla intermedia **explícita** `TicketTag` (no la implícita de Prisma, para que lleve `organizationId`), con PK compuesta `(ticketId, tagId)` y `CASCADE` en ambas FKs. Se agregó al alcance a propósito, para ejercitar el patrón N a N. Las tablas se crean en la primera migración (H1.1); el CRUD y la UI van en el H3. Que ticket y etiqueta sean de la misma organización se valida en el service.
 - Los usuarios no se borran: se desactivan (`isActive`), porque comentarios e historial los referencian.
 - **Número de ticket** legible por organización: `Organization.ticketSeq` + `Ticket.number`, incrementado de forma atómica dentro de la transacción que crea el ticket (el `UPDATE` bloquea la fila). Único por `(organizationId, number)`.
 - **Transacciones que ya están identificadas:** el registro crea `Organization` + primer `User` ADMIN; crear un ticket toca contador + ticket + log; cambiar el estado escribe `Ticket` + `ActivityLog`.
@@ -55,7 +56,7 @@ Acordado:
 - **Despliegue mínimo después del H1.**
 - Hitos y bloques de trabajo: `../estudio/GUIA.md` y `../estudio/H1.md` (leer solo el bloque que se indique). Las decisiones a resolver en cada bloque están marcadas ahí.
 
-**Fuera del MVP:** Knowledge Base, SLA, tags, integraciones, realtime, IA, Row-Level Security de Postgres, foreign key compuesta para garantizar consistencia entre tenants (por ahora se valida en el service) y el patrón outbox.
+**Fuera del MVP:** Knowledge Base, SLA, integraciones, realtime, IA, Row-Level Security de Postgres, foreign key compuesta para garantizar consistencia entre tenants (por ahora se valida en el service) y el patrón outbox.
 
 ## Cómo trabajar acá
 

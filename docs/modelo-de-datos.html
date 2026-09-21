@@ -117,7 +117,7 @@
 
 <div class="wrap">
   <h1>Modelo de datos</h1>
-  <p class="sub">Borrador del esquema de <span class="mono">helpdesk-api</span>: 8 tablas, multi-tenant por <span class="mono">organizationId</span>. Refleja <span class="mono">prisma/schema.prisma</span>.</p>
+  <p class="sub">Borrador del esquema de <span class="mono">helpdesk-api</span>: 10 tablas, multi-tenant por <span class="mono">organizationId</span>. Refleja <span class="mono">prisma/schema.prisma</span>.</p>
 
   <ul class="legend" aria-label="Referencias del diagrama">
     <li><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><polygon class="pk" points="7,2 12,7 7,12 2,7"/></svg>Clave primaria</li>
@@ -132,7 +132,7 @@
   <div class="board">
     <figure>
       <div id="er"></div>
-      <figcaption>Un ticket pertenece a un cliente y, opcionalmente, a una categoría; tiene muchos comentarios, adjuntos y entradas de historial. Todo cuelga de una organización.</figcaption>
+      <figcaption>Un ticket pertenece a un cliente y, opcionalmente, a una categoría; tiene muchos comentarios, adjuntos y entradas de historial. Con las etiquetas la relación es N a N: un ticket tiene muchas y una etiqueta está en muchos tickets, a través de la tabla intermedia <span class="mono">TicketTag</span>. Todo cuelga de una organización.</figcaption>
     </figure>
   </div>
 
@@ -142,6 +142,8 @@
       <li>IDs como <span class="mono">uuid</span> versión 7 (ordenables por tiempo).</li>
       <li>Email de <span class="mono">User</span> único a nivel global, guardado en minúsculas.</li>
       <li>Número de ticket por organización (<span class="mono">#1, #2…</span>): <span class="mono">Ticket.number</span> más el contador <span class="mono">Organization.ticketSeq</span>, que se incrementa de forma atómica al crear el ticket. Único por <span class="mono">(organizationId, number)</span>.</li>
+      <li>Etiquetas N a N con una tabla intermedia <strong>explícita</strong> (<span class="mono">TicketTag</span>), no la implícita de Prisma, para que también lleve <span class="mono">organizationId</span>. Su clave primaria es compuesta <span class="mono">(ticketId, tagId)</span>: los dos rombos.</li>
+      <li>Que un ticket y una etiqueta sean de la misma organización se valida en el service (sin FK compuesta, igual que el resto).</li>
     </ul>
   </div>
 
@@ -152,6 +154,7 @@
         <li><code>Ticket</code> → <code>Comment</code>, <code>Attachment</code>, <code>ActivityLog</code>: <span class="tag">CASCADE</span></li>
         <li><code>Customer</code> con tickets: <span class="tag">RESTRICT</span> (se bloquea)</li>
         <li><code>Category</code> con tickets: <span class="tag">SET NULL</span> (propuesto)</li>
+        <li><code>Ticket</code> → <code>TicketTag</code> y <code>Tag</code> → <code>TicketTag</code>: <span class="tag">CASCADE</span> (se borra solo la asociación, nunca se bloquea)</li>
         <li><code>User</code>: no se borra, se desactiva con <code>isActive = false</code></li>
       </ul>
     </section>
@@ -163,7 +166,9 @@
         <li><code>Ticket (organizationId, customerId)</code>: historial del cliente</li>
         <li><code>Comment (ticketId, createdAt)</code>, <code>ActivityLog (ticketId, createdAt)</code>, <code>Attachment (ticketId)</code></li>
         <li><code>Ticket (categoryId)</code>: para el <code>SET NULL</code> al borrar una categoría</li>
-        <li>Único: <code>Ticket (organizationId, number)</code>, <code>Customer (organizationId, email)</code>, <code>Category (organizationId, name)</code></li>
+        <li><code>TicketTag (tagId)</code>: "tickets con la etiqueta X" (la PK compuesta solo cubre la búsqueda por ticket)</li>
+        <li>Único: <code>Ticket (organizationId, number)</code>, <code>Customer (organizationId, email)</code>, <code>Category (organizationId, name)</code>, <code>Tag (organizationId, name)</code></li>
+        <li>PK compuesta: <code>TicketTag (ticketId, tagId)</code></li>
       </ul>
     </section>
     <section>
@@ -172,7 +177,7 @@
         <li><code>role</code>: ADMIN, AGENT</li>
         <li><code>status</code>: OPEN, IN_PROGRESS, RESOLVED, CLOSED</li>
         <li><code>priority</code>: LOW, MEDIUM, HIGH, URGENT</li>
-        <li><code>action</code>: STATUS_CHANGED, ASSIGNED… (a definir)</li>
+        <li><code>action</code>: STATUS_CHANGED, TAG_ADDED, TAG_REMOVED, ASSIGNED… (a definir)</li>
       </ul>
     </section>
   </div>
@@ -197,6 +202,10 @@
       ['status','enum',''], ['priority','enum',''], ['customerId','uuid','fk'], ['categoryId','uuid?','fk'],
       ['assigneeId','uuid?','usr'], ['createdById','uuid','usr'], ['createdAt','timestamptz',''],
       ['updatedAt','timestamptz',''], ['closedAt','timestamptz?','']] },
+    tag:      { x: 30,   y: 442, w: W,   tone: 'slate', name: 'Tag', rows: [
+      ['id','uuid','pk'], ['organizationId','uuid','org'], ['name','text','']] },
+    ticketTag:{ x: 330,  y: 420, w: W,   tone: 'slate', name: 'TicketTag', rows: [
+      ['ticketId','uuid','pk'], ['tagId','uuid','pk'], ['organizationId','uuid','org']] },
     comment:  { x: 1010, y: 40,  w: 240, tone: 'slate', name: 'Comment', rows: [
       ['id','uuid','pk'], ['organizationId','uuid','org'], ['ticketId','uuid','fk'], ['authorId','uuid','usr'],
       ['body','text',''], ['createdAt','timestamptz','']] },
@@ -212,13 +221,18 @@
   function rowY(b, i) { return b.y + HH + i * RH + RH / 2; }
   function right(b) { return b.x + b.w; }
 
-  var s = '<svg viewBox="0 0 1280 620" role="img" aria-label="Diagrama entidad-relación de HelpDesk: un ticket pertenece a un cliente y a una categoría opcional, y tiene comentarios, adjuntos e historial; todas las tablas dependen de una organización.">';
+  var s = '<svg viewBox="0 0 1280 620" role="img" aria-label="Diagrama entidad-relación de HelpDesk: un ticket pertenece a un cliente y a una categoría opcional, tiene comentarios, adjuntos, historial y etiquetas (relación N a N mediante TicketTag); todas las tablas dependen de una organización.">';
 
   // Lines first, so boxes paint over their ends.
   var T = B.ticket, C = B.customer, K = B.category;
   var yCust = rowY(T, 7), yCat = rowY(T, 8);
   s += '<path class="ln" d="M' + right(C) + ' ' + rowY(C, 0) + ' H610 V' + yCust + ' H' + T.x + '"/>';
   s += '<path class="ln opt" d="M' + right(K) + ' ' + rowY(K, 0) + ' H630 V' + yCat + ' H' + T.x + '"/>';
+
+  // N a N: Tag 1-N TicketTag N-1 Ticket. La segunda línea sube por x=640 y entra por la izquierda del ticket.
+  var TT = B.ticketTag, G = B.tag, yTT = rowY(TT, 1), yTk = T.y + 295;
+  s += '<path class="ln" d="M' + right(G) + ' ' + rowY(G, 0) + ' V' + yTT + ' H' + TT.x + '"/>';
+  s += '<path class="ln" d="M' + right(TT) + ' ' + rowY(TT, 0) + ' H640 V' + yTk + ' H' + T.x + '"/>';
 
   var bx = 960, yId = rowY(T, 0), yCm = rowY(B.comment, 2), yAt = rowY(B.attach, 2), yAc = rowY(B.activity, 2);
   s += '<path class="ln" d="M' + right(T) + ' ' + yId + ' H' + bx + ' V' + yAc + ' H' + right(B.activity) + '"/>';
@@ -231,6 +245,10 @@
   s += '<text class="card" x="' + (T.x - 8) + '" y="' + (yCust - 6) + '" text-anchor="end">N</text>';
   s += '<text class="card" x="' + (right(K) + 8) + '" y="' + (rowY(K, 0) - 6) + '">1</text>';
   s += '<text class="card" x="' + (T.x - 8) + '" y="' + (yCat + 15) + '" text-anchor="end">N</text>';
+  s += '<text class="card" x="' + (right(G) + 8) + '" y="' + (rowY(G, 0) - 6) + '">1</text>';
+  s += '<text class="card" x="' + (TT.x - 8) + '" y="' + (yTT - 6) + '" text-anchor="end">N</text>';
+  s += '<text class="card" x="' + (right(TT) + 8) + '" y="' + (rowY(TT, 0) - 6) + '">N</text>';
+  s += '<text class="card" x="' + (T.x - 8) + '" y="' + (yTk - 6) + '" text-anchor="end">1</text>';
   s += '<text class="card" x="' + (right(T) + 8) + '" y="' + (yId - 6) + '">1</text>';
   s += '<text class="card" x="' + (B.comment.x - 8) + '" y="' + (yCm - 6) + '" text-anchor="end">N</text>';
   s += '<text class="card" x="' + (B.attach.x - 8) + '" y="' + (yAt - 6) + '" text-anchor="end">N</text>';

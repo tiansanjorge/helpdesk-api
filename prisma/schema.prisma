@@ -47,6 +47,8 @@ enum ActivityAction {
   STATUS_CHANGED
   PRIORITY_CHANGED
   CATEGORY_CHANGED
+  TAG_ADDED
+  TAG_REMOVED
   ASSIGNED
   UNASSIGNED
   COMMENT_ADDED
@@ -70,7 +72,9 @@ model Organization {
   users      User[]
   customers  Customer[]
   categories Category[]
+  tags       Tag[]
   tickets    Ticket[]
+  ticketTags TicketTag[]
   comments   Comment[]
   attachments Attachment[]
   activities ActivityLog[]
@@ -130,6 +134,19 @@ model Category {
   @@map("categories")
 }
 
+// Etiqueta libre por organización. Se relaciona N a N con Ticket a través de TicketTag.
+model Tag {
+  id             String @id @default(uuid(7)) @db.Uuid
+  organizationId String @map("organization_id") @db.Uuid
+  name           String
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  tickets      TicketTag[]
+
+  @@unique([organizationId, name])
+  @@map("tags")
+}
+
 model Ticket {
   id             String         @id @default(uuid(7)) @db.Uuid
   organizationId String         @map("organization_id") @db.Uuid
@@ -152,6 +169,7 @@ model Ticket {
   category     Category?     @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   assignee     User?         @relation("TicketAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
   createdBy    User          @relation("TicketCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  tags         TicketTag[]
   comments     Comment[]
   attachments  Attachment[]
   activities   ActivityLog[]
@@ -162,6 +180,23 @@ model Ticket {
   @@index([organizationId, customerId]) // historial del cliente
   @@index([categoryId]) // el SET NULL al borrar una categoría necesita encontrar sus tickets
   @@map("tickets")
+}
+
+// Tabla intermedia de la relación N a N Ticket <-> Tag. Explícita (y no la implícita de
+// Prisma) para poder llevar `organizationId` como el resto de las tablas.
+// Que el ticket y la etiqueta sean de la misma organización se valida en el service.
+model TicketTag {
+  ticketId       String @map("ticket_id") @db.Uuid
+  tagId          String @map("tag_id") @db.Uuid
+  organizationId String @map("organization_id") @db.Uuid
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  ticket       Ticket       @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  tag          Tag          @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([ticketId, tagId]) // la PK compuesta impide repetir la etiqueta en un ticket
+  @@index([tagId]) // "tickets con la etiqueta X": la PK solo cubre la búsqueda por ticket
+  @@map("ticket_tags")
 }
 
 model Comment {
