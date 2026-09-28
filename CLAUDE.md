@@ -12,6 +12,10 @@ Se carga junto con el CLAUDE.md global y el de la carpeta padre (`HelpDesk/CLAUD
 
 **Cliente generado:** `src/generated/` está en `.gitignore`. En Prisma 7 `migrate dev` no corre `generate` solo: hay que correr `npx prisma generate` después de clonar o cambiar el schema. Pendiente resolverlo para Docker/CI (que `generate` no dependa de un `.env`).
 
+**Scripts de instalación (npm 11):** npm bloquea por defecto los scripts de dependencias. Están aprobados en `allowScripts` de `package.json`, **fijados a 7.10.0** (`prisma`: chequea la versión de Node; `@prisma/engines`: deja listo el motor). Al subir la versión de Prisma hay que volver a aprobarlos con `npm approve-scripts`.
+
+**`npm audit`: 4 vulnerabilidades altas conocidas y aceptadas por ahora** (`deepmerge-ts` y `mysql2`, dependencias internas del CLI de `prisma` 7.10.0). El CLI entra al árbol de producción porque es peer opcional de `@prisma/client`. `npm audit fix --force` **no sirve** (instala prisma 6, una versión anterior) y la 8-rc también está en el rango afectado. Revisar al armar el Dockerfile (probar `npm ci --omit=dev --omit=peer`) y cuando Prisma publique un parche. No usar `overrides` sin probar: cambiaría una dependencia de major.
+
 ## Documentación de diseño (`docs/`)
 
 - `docs/modelo-de-datos.html`: diagrama entidad-relación del schema, con reglas de borrado, índices y enums.
