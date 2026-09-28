@@ -4,9 +4,13 @@ Se carga junto con el CLAUDE.md global y el de la carpeta padre (`HelpDesk/CLAUD
 
 ## Estado
 
-**Fase 0 completada** (alcance, modelo de datos y arquitectura decididos). Falta la **Fase 1 (setup)**: scaffold de NestJS, instalar Prisma, conectar una rama de Neon y correr la primera migración. Todavía no hay código de aplicación.
+**Fase 0 completada. Fase 1, bloque H1.1 (setup): construido, falta la mini-clase.** Ya hay scaffold de NestJS 12, Prisma 7.10 instalado, `schema.prisma` validado, la migración `init` aplicada en la rama `dev` de Neon (10 tablas), `PrismaModule` global + `PrismaService` y `GET /health` que hace un `SELECT 1`. Falta repasar los conceptos del bloque (mini-clase) y comparar contra este código.
 
-Ya existe un borrador de `prisma/schema.prisma`, **sin validar**: la CLI de Prisma no estaba instalada y `npx prisma` falló con un error interno de npm (`edgesOut`), no del schema. Validarlo apenas Prisma esté instalado en el proyecto, y ajustar el `output` del generator al layout final de NestJS.
+**Neon:** proyecto `helpdesk` (aws-sa-east-1, Postgres 18), en una cuenta propia del proyecto. Rama `production` (raíz, reservada para el despliegue) y rama `dev` (desarrollo y migraciones). El `.env` local apunta a `dev` y no se commitea; `.env.example` es la plantilla.
+
+**Dos URLs de conexión:** `DATABASE_URL` (host `-pooler`, PgBouncer) es la que usa la app; `DIRECT_URL` (sin `-pooler`) la usa el CLI de Prisma vía `prisma.config.ts`, porque las migraciones no deben pasar por el pooler.
+
+**Cliente generado:** `src/generated/` está en `.gitignore`. En Prisma 7 `migrate dev` no corre `generate` solo: hay que correr `npx prisma generate` después de clonar o cambiar el schema. Pendiente resolverlo para Docker/CI (que `generate` no dependa de un `.env`).
 
 ## Documentación de diseño (`docs/`)
 
@@ -19,10 +23,10 @@ Se abren en el navegador (necesitan internet para las fuentes). Son diseño prop
 
 ## Stack
 
-- NestJS + TypeScript
-- Prisma ORM sobre PostgreSQL en Neon (branching por feature; no Prisma Postgres). Prisma 7: el generator `prisma-client` exige `output`, y la URL de conexión va en `prisma.config.ts`, no en el schema.
+- NestJS 12 + TypeScript 6. El scaffold vigente es **ESM** (`"type": "module"`, `module: nodenext`): los imports relativos llevan extensión `.js`. Lint con **oxlint**. Node 24 LTS.
+- Prisma ORM **7.10.0, versión fijada** sobre PostgreSQL en Neon (branching por feature; no Prisma Postgres). Prisma 7: el generator `prisma-client` exige `output`, y la URL de conexión va en `prisma.config.ts`, no en el schema.
 - Auth: JWT en cookie httpOnly/secure/sameSite. El guard extrae el token de `req.cookies`, no del header `Authorization` (ver resolución en el CLAUDE.md global).
-- Testing: Jest
+- Testing: **Vitest** (`npm test` unitarios, `npm run test:e2e` integración). Es el default del scaffold de Nest 12 y el mismo runner que el frontend. Reemplaza la decisión original de Jest; la skill `vitest` aplica, no `javascript-typescript-jest`. Verificado que la DI de Nest funciona en los tests con inyección por constructor.
 - Cloud (Fase 8): imagen Docker en ECR corriendo en ECS Fargate, S3 para adjuntos, SQS + Lambda para trabajo asíncrono (emails), Secrets Manager, CloudWatch. La base sigue en Neon; RDS solo como experimento opcional al final. Verificar costos antes de crear recursos.
 
 ## Decisiones tomadas
@@ -38,11 +42,11 @@ El detalle de tablas, índices y borrados está en `prisma/schema.prisma`; acá 
 - Los usuarios no se borran: se desactivan (`isActive`), porque comentarios e historial los referencian.
 - **Número de ticket** legible por organización: `Organization.ticketSeq` + `Ticket.number`, incrementado de forma atómica dentro de la transacción que crea el ticket (el `UPDATE` bloquea la fila). Único por `(organizationId, number)`.
 - **Transacciones que ya están identificadas:** el registro crea `Organization` + primer `User` ADMIN; crear un ticket toca contador + ticket + log; cambiar el estado escribe `Ticket` + `ActivityLog`.
+- **Versión de Prisma: 7.10.0 fijada** (decidido en H1.1). Prisma 8 (`latest` en npm, 8.0.0-rc.17) es un release candidate con otra API (contract-first, `db.orm...`, `db.transaction`) y puede leer un `schema.prisma` de la 7 como contrato; se reevalúa cuando salga estable. Hay guía oficial de migración por fases.
 - **Adjuntos:** van directo del navegador a S3 con URL prefirmada. En Postgres queda solo la metadata y `storageKey`; la key lleva el `organizationId` como prefijo.
 
 ## Decisiones abiertas (no asumir: resolver con el usuario cuando toque)
 
-- **Versión de Prisma:** la documentación consultada muestra Prisma 8 como última versión (con un flujo de migraciones distinto) y trata a la 7 como la anterior. El `schema.prisma` y las notas de este archivo están escritos para la 7. Verificar y decidir en el bloque H1.1, antes de instalar.
 - Dónde vive el filtro por organización: explícito en cada query o centralizado (p. ej. una extensión del cliente de Prisma). Se decide en la Fase 2 con casos reales.
 - Qué base usan los tests de integración: rama de Neon o Postgres en Docker.
 - Cookie entre el front (Vercel) y la API (AWS): si quedan en sitios distintos, el navegador la trata como de terceros. Lo más limpio es un dominio común (`app.` y `api.`). Verificar al integrar el front; afecta CORS y `SameSite`.
@@ -65,5 +69,5 @@ El usuario viene de frontend. Al introducir un concepto de backend (transaccione
 ## Convenciones
 
 - Git: ramas cortas desde `develop`, conventional commits. `main` solo se actualiza con un release explícito.
-- Skills a usar según la tarea: `nestjs-best-practices`, `prisma-cli`, `prisma-client-api`, `postgresql-table-design`, `javascript-typescript-jest`, `auth-implementation-patterns`.
+- Skills a usar según la tarea: `nestjs-best-practices`, `prisma-cli`, `prisma-client-api`, `postgresql-table-design`, `vitest`, `auth-implementation-patterns`.
 - Los cambios de contrato (DTOs, endpoints, errores, cookies) se avisan explícitamente: `helpdesk-web` es otro repo y se actualiza aparte.
